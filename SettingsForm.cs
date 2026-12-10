@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -9,7 +10,7 @@ public class SettingsForm : Form
 {
     private GPUController gpuController;
     private TrayApplicationContext trayContext;
-    
+
     private Label lblStatusText = null!;
     private Label lblClocks = null!;
     private TextBox txtCoreMin = null!;
@@ -18,12 +19,10 @@ public class SettingsForm : Form
     private Button btnApply = null!;
     private Button btnToggle = null!;
     private CheckBox chkStartup = null!;
-    
     private CheckBox chkForceSave = null!;
-    private ComboBox cmbListMode = null!;
-    private ListBox lstApps = null!;
-    private Button btnAddApp = null!;
-    private Button btnRemoveApp = null!;
+
+    private ListBox lstBlacklist = null!;
+    private ListBox lstWhitelist = null!;
 
     private System.Windows.Forms.Timer uiTimer = null!;
 
@@ -36,9 +35,9 @@ public class SettingsForm : Form
 
         uiTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         uiTimer.Tick += UiTimer_Tick;
-        
-        // AYARLAR PENCERESİ GİZLENDİĞİNDE ARKA PLAN SAYACINI DURDUR (PERFORMANS İYİLEŞTİRMESİ)
-        this.VisibleChanged += (s, e) => {
+
+        this.VisibleChanged += (s, e) =>
+        {
             if (this.Visible) uiTimer.Start();
             else uiTimer.Stop();
         };
@@ -69,20 +68,20 @@ public class SettingsForm : Form
             lblStatusText.ForeColor = gpuController.CurrentState == "LockedClocks" ? Color.MediumSpringGreen : Color.Tomato;
         }
 
-        lblClocks.Text = $"Anlık Çekirdek, Bellek:\n{gpuController.GetActualClocks()}";
+        lblClocks.Text = $"Anlık Çekirdek, Bellek: {gpuController.GetActualClocks()}";
     }
 
     private void btnApply_Click(object? sender, EventArgs e)
     {
-        if (int.TryParse(txtCoreMin.Text, out int cMin) && 
-            int.TryParse(txtCoreMax.Text, out int cMax) && 
+        if (int.TryParse(txtCoreMin.Text, out int cMin) &&
+            int.TryParse(txtCoreMax.Text, out int cMax) &&
             int.TryParse(txtMemLock.Text, out int mLock))
         {
             gpuController.CoreMin = cMin;
             gpuController.CoreMax = cMax;
             gpuController.MemLock = mLock;
             gpuController.SaveConfig();
-            
+
             if (trayContext.IsAppEnabled)
             {
                 gpuController.CurrentState = "Unknown";
@@ -104,45 +103,46 @@ public class SettingsForm : Form
         btnToggle.Text = trayContext.IsAppEnabled ? "Uygulamayı Devre Dışı Bırak" : "Uygulamayı Aktifleştir";
         btnToggle.BackColor = trayContext.IsAppEnabled ? Color.IndianRed : Color.MediumSeaGreen;
     }
-    
+
     private void ChkForceSave_CheckedChanged(object? sender, EventArgs e)
     {
         gpuController.ForcePowerSave = chkForceSave.Checked;
         gpuController.SaveConfig();
     }
 
-    private void CmbListMode_SelectedIndexChanged(object? sender, EventArgs e)
-    {
-        gpuController.ListMode = cmbListMode.SelectedIndex == 1 ? "Whitelist" : "Blacklist";
-        gpuController.SaveConfig();
-    }
-
-    private void BtnAddApp_Click(object? sender, EventArgs e)
+    private void AddAppToList(List<string> targetList, ListBox targetBox, List<string> otherList, ListBox otherBox)
     {
         using (OpenFileDialog ofd = new OpenFileDialog { Filter = "Uygulamalar (*.exe)|*.exe", Title = "Uygulama Seç" })
         {
             if (ofd.ShowDialog() == DialogResult.OK)
             {
                 string exeName = Path.GetFileName(ofd.FileName).ToLower();
-                if (!gpuController.AppList.Contains(exeName))
+
+                if (otherList.Contains(exeName))
                 {
-                    gpuController.AppList.Add(exeName);
-                    lstApps.Items.Add(exeName);
+                    otherList.Remove(exeName);
+                    otherBox.Items.Remove(exeName);
+                }
+
+                if (!targetList.Contains(exeName))
+                {
+                    targetList.Add(exeName);
+                    targetBox.Items.Add(exeName);
                     gpuController.SaveConfig();
                 }
             }
         }
     }
 
-    private void BtnRemoveApp_Click(object? sender, EventArgs e)
+    private void RemoveAppFromList(List<string> targetList, ListBox targetBox)
     {
-        if (lstApps.SelectedItem != null)
+        if (targetBox.SelectedItem != null)
         {
-            string? exeName = lstApps.SelectedItem.ToString();
+            string? exeName = targetBox.SelectedItem.ToString();
             if (exeName != null)
             {
-                gpuController.AppList.Remove(exeName);
-                lstApps.Items.Remove(exeName);
+                targetList.Remove(exeName);
+                targetBox.Items.Remove(exeName);
                 gpuController.SaveConfig();
             }
         }
@@ -165,7 +165,7 @@ public class SettingsForm : Form
             {
                 string exePath = Application.ExecutablePath;
                 string tempXml = Path.Combine(Path.GetTempPath(), "GPUMonitorTask.xml");
-                
+
                 string xml = $@"<?xml version=""1.0"" encoding=""UTF-16""?>
                 <Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
                   <Triggers><LogonTrigger><Enabled>true</Enabled><Delay>PT15S</Delay></LogonTrigger></Triggers>
@@ -197,7 +197,7 @@ public class SettingsForm : Form
                         chkStartup.CheckedChanged -= ChkStartup_CheckedChanged;
                         chkStartup.Checked = false;
                         chkStartup.CheckedChanged += ChkStartup_CheckedChanged;
-                        return; 
+                        return;
                     }
                 }
                 File.Delete(tempXml);
@@ -220,93 +220,105 @@ public class SettingsForm : Form
     private void SetupUI()
     {
         this.Text = "Nvidia GPU Limiter";
-        this.Size = new Size(380, 600); 
+        this.Size = new Size(460, 580);
         this.BackColor = Color.FromArgb(30, 30, 30);
         this.ForeColor = Color.White;
         this.FormBorderStyle = FormBorderStyle.FixedDialog;
         this.MaximizeBox = false;
         this.StartPosition = FormStartPosition.CenterScreen;
 
-        Font mainFont = new Font("Segoe UI", 10F);
+        Font mainFont = new Font("Segoe UI", 9.5F);
+        Font boldFont = new Font("Segoe UI", 9.5F, FontStyle.Bold);
         Font titleFont = new Font("Segoe UI", 12F, FontStyle.Bold);
 
-        lblStatusText = new Label { Location = new Point(20, 15), Size = new Size(340, 25), Font = titleFont };
-        lblClocks = new Label { Location = new Point(20, 45), Size = new Size(340, 45), Font = mainFont, ForeColor = Color.LightGray };
+        lblStatusText = new Label { Location = new Point(20, 15), Size = new Size(400, 25), Font = titleFont };
+        lblClocks = new Label { Location = new Point(20, 42), Size = new Size(400, 22), Font = mainFont, ForeColor = Color.LightGray };
 
-        int yPos = 95;
-        this.Controls.Add(CreateLabel("Çekirdek Min Hız:", 20, yPos));
-        txtCoreMin = CreateTextBox(gpuController.CoreMin.ToString(), 160, yPos, 180);
+        int yPos = 75;
+        this.Controls.Add(CreateLabel("Çekirdek Min (MHz):", 20, yPos, 150));
+        txtCoreMin = CreateTextBox(gpuController.CoreMin.ToString(), 180, yPos, 240);
         this.Controls.Add(txtCoreMin);
 
-        yPos += 35;
-        this.Controls.Add(CreateLabel("Çekirdek Max Hız:", 20, yPos));
-        txtCoreMax = CreateTextBox(gpuController.CoreMax.ToString(), 160, yPos, 180);
+        yPos += 32;
+        this.Controls.Add(CreateLabel("Çekirdek Max (MHz):", 20, yPos, 150));
+        txtCoreMax = CreateTextBox(gpuController.CoreMax.ToString(), 180, yPos, 240);
         this.Controls.Add(txtCoreMax);
 
-        yPos += 35;
-        this.Controls.Add(CreateLabel("Bellek Hızı:", 20, yPos));
-        txtMemLock = CreateTextBox(gpuController.MemLock.ToString(), 160, yPos, 180);
+        yPos += 32;
+        this.Controls.Add(CreateLabel("Bellek Hızı (MHz):", 20, yPos, 150));
+        txtMemLock = CreateTextBox(gpuController.MemLock.ToString(), 180, yPos, 240);
         this.Controls.Add(txtMemLock);
 
-        btnApply = new Button { Text = "Frekansları Uygula", Location = new Point(20, 205), Size = new Size(320, 35), Font = mainFont, BackColor = Color.FromArgb(0, 122, 204), FlatStyle = FlatStyle.Flat, ForeColor = Color.White };
+        btnApply = new Button { Text = "Frekansları Uygula", Location = new Point(20, 175), Size = new Size(400, 32), Font = mainFont, BackColor = Color.FromArgb(0, 122, 204), FlatStyle = FlatStyle.Flat, ForeColor = Color.White };
         btnApply.FlatAppearance.BorderSize = 0;
         btnApply.Click += btnApply_Click;
-        
-        Label sep1 = new Label { Location = new Point(20, 250), Size = new Size(320, 1), BackColor = Color.Gray };
+
+        Label sep1 = new Label { Location = new Point(20, 218), Size = new Size(400, 1), BackColor = Color.Gray };
         this.Controls.Add(sep1);
 
-        chkForceSave = new CheckBox { Text = "Zorunlu Tasarruf Modu (Sürekli Kilitli)", Location = new Point(20, 260), Size = new Size(320, 25), Font = mainFont };
+        chkForceSave = new CheckBox { Text = "Zorunlu Tasarruf Modu (Tam ekranda bile kilidi açma)", Location = new Point(20, 226), Size = new Size(400, 24), Font = mainFont };
         chkForceSave.Checked = gpuController.ForcePowerSave;
         chkForceSave.CheckedChanged += ChkForceSave_CheckedChanged;
 
-        this.Controls.Add(CreateLabel("Filtre Tipi:", 20, 295));
-        cmbListMode = new ComboBox { Location = new Point(160, 295), Size = new Size(180, 25), Font = mainFont, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(45,45,48), ForeColor = Color.White };
-        cmbListMode.Items.AddRange(new object[] { "Kara Liste (Engelle)", "Beyaz Liste (İzin Ver)" });
-        cmbListMode.SelectedIndex = gpuController.ListMode == "Whitelist" ? 1 : 0;
-        cmbListMode.SelectedIndexChanged += CmbListMode_SelectedIndexChanged;
+        // SOL PANEL: KARA LİSTE
+        Label lblBlack = new Label { Text = "Kara Liste (Hep Kilitli)", Location = new Point(20, 258), Size = new Size(190, 20), Font = boldFont, ForeColor = Color.Tomato };
+        lstBlacklist = new ListBox { Location = new Point(20, 280), Size = new Size(190, 100), Font = mainFont, BackColor = Color.FromArgb(45, 45, 48), ForeColor = Color.White };
+        foreach (var app in gpuController.Blacklist) lstBlacklist.Items.Add(app);
 
-        lstApps = new ListBox { Location = new Point(20, 330), Size = new Size(220, 90), Font = mainFont, BackColor = Color.FromArgb(45,45,48), ForeColor = Color.White };
-        foreach (var app in gpuController.AppList) lstApps.Items.Add(app);
-        
-        btnAddApp = new Button { Text = "Gözat...", Location = new Point(250, 330), Size = new Size(90, 35), Font = mainFont, BackColor = Color.FromArgb(60,60,60), FlatStyle = FlatStyle.Flat };
-        btnAddApp.FlatAppearance.BorderSize = 0;
-        btnAddApp.Click += BtnAddApp_Click;
-        
-        btnRemoveApp = new Button { Text = "Kaldır", Location = new Point(250, 370), Size = new Size(90, 35), Font = mainFont, BackColor = Color.IndianRed, FlatStyle = FlatStyle.Flat };
-        btnRemoveApp.FlatAppearance.BorderSize = 0;
-        btnRemoveApp.Click += BtnRemoveApp_Click;
-        
-        Label sep2 = new Label { Location = new Point(20, 435), Size = new Size(320, 1), BackColor = Color.Gray };
+        Button btnAddBlack = new Button { Text = "Ekle", Location = new Point(20, 385), Size = new Size(92, 28), Font = mainFont, BackColor = Color.FromArgb(60, 60, 60), FlatStyle = FlatStyle.Flat };
+        btnAddBlack.FlatAppearance.BorderSize = 0;
+        btnAddBlack.Click += (s, e) => AddAppToList(gpuController.Blacklist, lstBlacklist, gpuController.Whitelist, lstWhitelist);
+
+        Button btnRemBlack = new Button { Text = "Sil", Location = new Point(118, 385), Size = new Size(92, 28), Font = mainFont, BackColor = Color.IndianRed, FlatStyle = FlatStyle.Flat };
+        btnRemBlack.FlatAppearance.BorderSize = 0;
+        btnRemBlack.Click += (s, e) => RemoveAppFromList(gpuController.Blacklist, lstBlacklist);
+
+        // SAĞ PANEL: BEYAZ LİSTE
+        Label lblWhite = new Label { Text = "Beyaz Liste (Hep Serbest)", Location = new Point(230, 258), Size = new Size(190, 20), Font = boldFont, ForeColor = Color.MediumSpringGreen };
+        lstWhitelist = new ListBox { Location = new Point(230, 280), Size = new Size(190, 100), Font = mainFont, BackColor = Color.FromArgb(45, 45, 48), ForeColor = Color.White };
+        foreach (var app in gpuController.Whitelist) lstWhitelist.Items.Add(app);
+
+        Button btnAddWhite = new Button { Text = "Ekle", Location = new Point(230, 385), Size = new Size(92, 28), Font = mainFont, BackColor = Color.FromArgb(60, 60, 60), FlatStyle = FlatStyle.Flat };
+        btnAddWhite.FlatAppearance.BorderSize = 0;
+        btnAddWhite.Click += (s, e) => AddAppToList(gpuController.Whitelist, lstWhitelist, gpuController.Blacklist, lstBlacklist);
+
+        Button btnRemWhite = new Button { Text = "Sil", Location = new Point(328, 385), Size = new Size(92, 28), Font = mainFont, BackColor = Color.IndianRed, FlatStyle = FlatStyle.Flat };
+        btnRemWhite.FlatAppearance.BorderSize = 0;
+        btnRemWhite.Click += (s, e) => RemoveAppFromList(gpuController.Whitelist, lstWhitelist);
+
+        Label lblNote = new Label { Text = "* Kara liste kilitli, beyaz liste serbesttir; diğerlerinde tam ekran algılama çalışır.", Location = new Point(20, 418), Size = new Size(400, 18), Font = new Font("Segoe UI", 8F, FontStyle.Italic), ForeColor = Color.DarkGray };
+
+        Label sep2 = new Label { Location = new Point(20, 442), Size = new Size(400, 1), BackColor = Color.Gray };
         this.Controls.Add(sep2);
 
-        btnToggle = new Button { Location = new Point(20, 450), Size = new Size(320, 35), Font = mainFont, FlatStyle = FlatStyle.Flat };
+        btnToggle = new Button { Location = new Point(20, 452), Size = new Size(400, 32), Font = mainFont, FlatStyle = FlatStyle.Flat };
         btnToggle.FlatAppearance.BorderSize = 0;
         btnToggle.Click += btnToggle_Click;
 
-        chkStartup = new CheckBox { Text = "Windows başladığında otomatik çalıştır", Location = new Point(20, 495), Size = new Size(320, 25), Font = mainFont, ForeColor = Color.LightGray };
-        
+        chkStartup = new CheckBox { Text = "Windows başladığında otomatik çalıştır", Location = new Point(20, 492), Size = new Size(400, 24), Font = mainFont, ForeColor = Color.LightGray };
         chkStartup.Checked = gpuController.RunAtStartup;
         chkStartup.CheckedChanged += ChkStartup_CheckedChanged;
-        
+
         this.Controls.Add(lblStatusText); this.Controls.Add(lblClocks);
         this.Controls.Add(btnApply); this.Controls.Add(chkForceSave);
-        this.Controls.Add(cmbListMode); this.Controls.Add(lstApps);
-        this.Controls.Add(btnAddApp); this.Controls.Add(btnRemoveApp);
+        this.Controls.Add(lblBlack); this.Controls.Add(lstBlacklist); this.Controls.Add(btnAddBlack); this.Controls.Add(btnRemBlack);
+        this.Controls.Add(lblWhite); this.Controls.Add(lstWhitelist); this.Controls.Add(btnAddWhite); this.Controls.Add(btnRemWhite);
+        this.Controls.Add(lblNote);
         this.Controls.Add(btnToggle); this.Controls.Add(chkStartup);
-        
+
         if (!gpuController.IsAdministrator())
         {
-            Label lblAdminWarning = new Label { Text = "DİKKAT: Yönetici olarak çalıştırmadınız!", Location = new Point(20, 525), Size = new Size(320, 25), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = Color.Tomato };
+            Label lblAdminWarning = new Label { Text = "DİKKAT: Yönetici olarak çalıştırmadınız!", Location = new Point(20, 518), Size = new Size(400, 20), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = Color.Tomato };
             this.Controls.Add(lblAdminWarning);
         }
     }
 
-    private Label CreateLabel(string text, int x, int y) => new Label { Text = text, Location = new Point(x, y), Size = new Size(130, 25), Font = new Font("Segoe UI", 10F) };
-    private TextBox CreateTextBox(string text, int x, int y, int w) => new TextBox { Text = text, Location = new Point(x, y), Size = new Size(w, 25), Font = new Font("Segoe UI", 10F), BackColor = Color.FromArgb(45, 45, 48), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    private Label CreateLabel(string text, int x, int y, int w) => new Label { Text = text, Location = new Point(x, y), Size = new Size(w, 24), Font = new Font("Segoe UI", 9.5F) };
+    private TextBox CreateTextBox(string text, int x, int y, int w) => new TextBox { Text = text, Location = new Point(x, y), Size = new Size(w, 24), Font = new Font("Segoe UI", 9.5F), BackColor = Color.FromArgb(45, 45, 48), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         e.Cancel = true;
-        this.Hide(); 
+        this.Hide();
     }
 }

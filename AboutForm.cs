@@ -53,7 +53,7 @@ public class AboutForm : Form
         // Versiyon
         Label lblVersion = new Label
         {
-            Text = "v1.0",
+            Text = "v1.1",
             Font = new Font("Segoe UI", 10F),
             ForeColor = Color.MediumSpringGreen,
             Location = new Point(82, 48),

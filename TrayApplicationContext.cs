@@ -36,11 +36,11 @@ public class TrayApplicationContext : ApplicationContext
         {
             ContextMenuStrip = new ContextMenuStrip(),
             Visible = true,
-            Text = "Nvidia GPU Limiter" // İSİM GÜNCELLENDİ
+            Text = "Nvidia GPU Limiter"
         };
 
         trayIcon.ContextMenuStrip.Items.Add("Ayarlar", null, ShowSettings);
-        trayIcon.ContextMenuStrip.Items.Add("Hakkında", null, (s, e) => new AboutForm().ShowDialog()); // HAKKINDA EKLENDİ
+        trayIcon.ContextMenuStrip.Items.Add("Hakkında", null, (s, e) => new AboutForm().ShowDialog());
         trayIcon.ContextMenuStrip.Items.Add(new ToolStripSeparator());
         trayIcon.ContextMenuStrip.Items.Add(forceSaveMenuItem);
         trayIcon.ContextMenuStrip.Items.Add(toggleMenuItem);
@@ -60,31 +60,34 @@ public class TrayApplicationContext : ApplicationContext
     {
         if (!IsAppEnabled) return;
 
+        // Zorunlu Tasarruf Modu açıksa her koşulda kilitle
         if (gpuController.ForcePowerSave)
         {
             gpuController.SetLockedMode();
+            UpdateIconAndText();
+            return;
         }
+
+        string processName = NativeMethods.GetForegroundProcessName();
+        bool isFullScreen = NativeMethods.IsForegroundFullScreen();
+
+        // 1. Kara Liste: Kesinlikle engelle (tasarruf / kilitli)
+        if (!string.IsNullOrEmpty(processName) && gpuController.Blacklist.Contains(processName))
+        {
+            gpuController.SetLockedMode();
+        }
+        // 2. Beyaz Liste: Kesinlikle performans moduna geçir
+        else if (!string.IsNullOrEmpty(processName) && gpuController.Whitelist.Contains(processName))
+        {
+            gpuController.SetAutoMode();
+        }
+        // 3. Diğerleri: Tam ekran durumuna göre otomatik karar ver
         else
         {
-            bool isFullScreen = NativeMethods.IsForegroundFullScreen();
-
-            if (isFullScreen)
-            {
-                string processName = NativeMethods.GetForegroundProcessName();
-                bool isInList = gpuController.AppList.Contains(processName);
-                
-                bool shouldUnlock = false;
-                if (gpuController.ListMode == "Blacklist") shouldUnlock = !isInList; 
-                else shouldUnlock = isInList; 
-                
-                if (shouldUnlock) gpuController.SetAutoMode();
-                else gpuController.SetLockedMode();
-            }
-            else
-            {
-                gpuController.SetLockedMode(); 
-            }
+            if (isFullScreen) gpuController.SetAutoMode();
+            else gpuController.SetLockedMode();
         }
+
         UpdateIconAndText();
     }
 
